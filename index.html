@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Gaan – music player</title>
+<style>
+:root{--bg:#f3f6fb;--card:#fff;--ink:#14213d;--acc:#c2185b;--line:#d5ddea;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101a30;--card:#1a2744;--ink:#eef2fa;--acc:#ff6f9f;--line:#30405f;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px "Hind Siliguri",system-ui,sans-serif;padding:16px 16px 240px;max-width:640px;margin:auto}
+h1{font-size:2rem;margin:8px 0}h2{font-size:1.1rem;margin:24px 0 8px}
+input,button,.file{font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:11px 14px}
+button,.file{cursor:pointer}form{display:flex;gap:8px;margin-bottom:8px}form input{flex:1;min-width:0}
+.main{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+li{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer;overflow-wrap:anywhere}
+ul{list-style:none;padding:0}li img{width:48px;height:48px;border-radius:6px}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+video{width:100%;height:54px}video.big{height:200px}iframe{width:100%;aspect-ratio:16/9;border:0;margin-top:8px}
+h2{font-size:1.3rem}section[hidden]{display:none}
+nav{display:flex;margin-top:8px}nav button{flex:1;border:0;background:none;padding:8px;opacity:.6}nav button.on{opacity:1;color:var(--acc);font-weight:700}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+li span{flex:1}li button{border:0;background:none;font-size:1.4rem;color:var(--acc)}li.playing span{color:var(--acc);font-weight:700}
+</style></head><body>
+<section id="home"><h1>Gaan</h1><div class="chips" id="chips"></div><h2 id="ht">Trending now</h2><p id="hm" role="status">Loading…</p><ul id="trend"></ul></section>
+<section id="search" hidden><h2>Search</h2>
+<form id="sf"><input id="q" placeholder="Song or artist: বাংলা, Hindi, English"><button class="main">Search</button></form>
+<p id="msg" role="status"></p><ul id="list"></ul>
+<h2>YouTube</h2>
+<form id="yf"><input id="yq" placeholder="Song name or YouTube link"><button class="main">Go</button></form>
+<small>A song name opens YouTube search. Paste a video link here to watch. YouTube background play needs YouTube Premium.</small>
+<div id="yt"></div></section>
+<section id="library" hidden><h2>Liked songs</h2><p id="none">Tap ♡ on a song to save it here.</p><ul id="liked"></ul>
+<h2>My MP3 / MP4 files</h2><label class="file">Choose files<input id="files" type="file" accept="audio/*,video/*" multiple hidden></label><ul id="mine"></ul></section>
+<div id="bar"><div id="now">Nothing playing</div><video id="p" controls playsinline></video>
+<div class="chips"><button id="prev">Previous</button><button id="next">Next</button><button id="shuf" aria-pressed="false">Shuffle off</button></div>
+<nav><button data-t="home" class="on">Home</button><button data-t="search">Search</button><button data-t="library">Library</button></nav></div>
+<script>
+const $=id=>document.getElementById(id),p=$('p');
+const API='https://api.audius.co/v1/tracks';
+let queue=[],at=0;
+let shuffle=false,liked=[];
+try{liked=JSON.parse(localStorage.getItem('liked'))||[]}catch{}
+function play(list,i){
+  if(!list[i])return;queue=list;at=i;const t=list[i];
+  p.src=t.url;p.className=t.video?'big':'';$('now').textContent=t.title;
+  p.play().catch(()=>$('now').textContent='Tap play to start: '+t.title);
+  document.querySelectorAll('li').forEach(li=>li.classList.toggle('playing',li.dataset.url===t.url));
+  if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist||'',artwork:t.art?[{src:t.art}]:[]});
+}
+const next=()=>{let i=at+1;if(shuffle&&queue.length>1){do i=Math.floor(Math.random()*queue.length);while(i===at)}play(queue,i)};
+function show(ul,list){
+  ul.textContent='';
+  list.forEach((t,i)=>{const li=document.createElement('li');li.tabIndex=0;li.dataset.url=t.url;
+    if(t.art){const im=new Image();im.src=t.art;im.alt='';li.append(im)}
+    const name=document.createElement('span');name.textContent=t.title+(t.artist?' – '+t.artist:'');li.append(name);
+    if(!t.url.startsWith('blob:')){const h=document.createElement('button');h.dataset.like=t.url;h.setAttribute('aria-label','Like');
+      h.textContent=liked.some(x=>x.url===t.url)?'♥':'♡';
+      h.onclick=e=>{e.stopPropagation();const n=liked.findIndex(x=>x.url===t.url);n<0?liked=[...liked,t]:liked=liked.filter(x=>x.url!==t.url);
+        try{localStorage.setItem('liked',JSON.stringify(liked))}catch{}
+        document.querySelectorAll('[data-like]').forEach(b=>{if(b.dataset.like===t.url)b.textContent=n<0?'♥':'♡'});library()};
+      li.append(h)}
+    li.onclick=()=>play(list,i);li.onkeydown=e=>{if(e.key==='Enter'&&e.target===li)play(list,i)};ul.append(li)});
+}
+function library(){show($('liked'),liked);$('none').hidden=liked.length>0}
+async function find(path){
+  const r=await fetch(API+path+'app_name=Gaan');if(!r.ok)throw 0;
+  return (await r.json()).data.map(d=>({title:d.title,artist:d.user?.name,art:d.artwork?.['150x150'],url:API+'/'+d.id+'/stream?app_name=Gaan'}));
+}
+async function home(path,title){
+  $('ht').textContent=title;$('hm').textContent='Loading…';$('trend').textContent='';
+  try{const l=await find(path);show($('trend'),l);$('hm').textContent=l.length?'':'Nothing found.'}
+  catch{$('hm').textContent='Could not load songs. Check your internet.'}
+}
+['Trending','Bangla','Hindi','English','Lofi'].forEach(n=>{const b=document.createElement('button');b.textContent=n;
+  b.onclick=()=>n==='Trending'?home('/trending?','Trending now'):home('/search?query='+n+'&',n+' picks');$('chips').append(b)});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('section').forEach(x=>x.hidden=x.id!==b.dataset.t);scrollTo(0,0)});
+$('shuf').onclick=e=>{shuffle=!shuffle;e.target.textContent='Shuffle '+(shuffle?'on':'off');e.target.setAttribute('aria-pressed',shuffle)};
+library();home('/trending?','Trending now');
+$('sf').onsubmit=async e=>{
+  e.preventDefault();const q=$('q').value.trim();if(!q)return;
+  $('msg').textContent='Searching…';
+  try{
+    const list=await find('/search?query='+encodeURIComponent(q)+'&');
+    show($('list'),list);$('msg').textContent=list.length?'':'No free track found. Try YouTube below.';
+  }catch{$('msg').textContent='Search failed. Check your internet and try again.'}
+};
+$('files').onchange=e=>show($('mine'),[...e.target.files].map(f=>({title:f.name,url:URL.createObjectURL(f),video:f.type.startsWith('video')})));
+$('next').onclick=p.onended=next;
+$('prev').onclick=()=>play(queue,at-1);
+if('mediaSession' in navigator){
+  navigator.mediaSession.setActionHandler('nexttrack',next);
+  navigator.mediaSession.setActionHandler('previoustrack',()=>play(queue,at-1));
+}
+$('yf').onsubmit=e=>{
+  e.preventDefault();const v=$('yq').value.trim();if(!v)return;
+  const m=v.match(/(?:youtu\.be\/|v=|shorts\/|live\/)([\w-]{11})/);
+  if(!m){window.open('https://www.youtube.com/results?search_query='+encodeURIComponent(v),'_blank');return}
+  p.pause();
+  const f=document.createElement('iframe');f.src='https://www.youtube.com/embed/'+m[1];f.allow='autoplay; encrypted-media; fullscreen';f.referrerPolicy='strict-origin-when-cross-origin';f.title='YouTube video';
+  $('yt').replaceChildren(f);
+};
+p.onplay=()=>$('yt').replaceChildren();
+</script></body></html>
